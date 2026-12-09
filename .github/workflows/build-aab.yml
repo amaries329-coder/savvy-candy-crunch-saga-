@@ -1,0 +1,60 @@
+name: Build Android AAB
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Sync web game into Android app
+        run: npx cap sync android
+
+      - name: Set version code 1 and version name 1.0
+        run: |
+          sed -i 's/versionCode [0-9]*/versionCode 1/' android/app/build.gradle
+          sed -i 's/versionName "[^"]*"/versionName "1.0"/' android/app/build.gradle
+          grep -n version android/app/build.gradle
+
+      - name: Generate upload keystore (FIRST BUILD ONLY - save this file!)
+        run: |
+          keytool -genkeypair -v \
+            -keystore upload-keystore.jks \
+            -alias upload \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass savvy123 -keypass savvy123 \
+            -dname "CN=Savvy Candy Crunch Saga, O=Tamoria Lowe, C=US"
+
+      - name: Build signed release AAB
+        working-directory: android
+        run: |
+          ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file=$GITHUB_WORKSPACE/upload-keystore.jks \
+            -Pandroid.injected.signing.store.password=savvy123 \
+            -Pandroid.injected.signing.key.alias=upload \
+            -Pandroid.injected.signing.key.password=savvy123
+
+      - name: Upload AAB and keystore as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: savvy-candy-crunch-saga-aab
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            upload-keystore.jks
